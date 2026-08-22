@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hosiy — Music for Everyone</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { font-family: 'Inter', sans-serif; }
+  html, body { background:#000; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: #000; }
+  ::-webkit-scrollbar-thumb { background: #333; border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: #1DB954; }
+
+  .glass {
+    background: rgba(25,25,25,0.75);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 4px; background: #4d4d4d;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    height: 12px; width: 12px; border-radius: 50%;
+    background: #fff; margin-top: -4px;
+    box-shadow: 0 0 0 0 rgba(0,0,0,0);
+    transition: transform .1s ease;
+  }
+  input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); background:#1DB954; }
+  input[type="range"]::-moz-range-track { height: 4px; border-radius: 4px; background: #4d4d4d; }
+  input[type="range"]::-moz-range-thumb {
+    height: 12px; width: 12px; border-radius: 50%; background: #fff; border: none;
+  }
+
+  .fade-in { animation: fadeIn .35s ease both; }
+  @keyframes fadeIn { from { opacity:0; transform: translateY(6px);} to {opacity:1; transform: translateY(0);} }
+
+  .card-hover { transition: background-color .2s ease, transform .2s ease; }
+  .card-hover:hover { background-color:#282828; }
+
+  .spin-slow { animation: spin 3.5s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg);} to { transform: rotate(360deg);} }
+
+  .nav-link.active { color:#fff; font-weight:700; }
+  .nav-link { color:#b3b3b3; transition:.15s; }
+  .nav-link:hover { color:#fff; }
+
+  .scale-btn { transition: transform .1s ease; }
+  .scale-btn:active { transform: scale(0.94); }
+
+  #toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display:flex; flex-direction:column; gap:10px; }
+  .toast { min-width:260px; max-width:340px; }
+</style>
+</head>
+<body class="bg-black text-white min-h-screen overflow-x-hidden">
+
+<div id="toast-container"></div>
+
+<!-- ============ APP ROOT ============ -->
+<div id="app"></div>
+
+<script>
+/* =========================================================================
+   HOSIY — Single-file Spotify-style music app
+   Views: auth | paywall | player | admin
+   Persistence: localStorage (hosiy_users, hosiy_session, hosiy_pending_payments)
+   ========================================================================= */
+
+/* ---------------------------- CONSTANTS ---------------------------- */
+const LS_USERS = 'hosiy_users';
+const LS_SESSION = 'hosiy_session';
+const LS_PENDING = 'hosiy_pending_payments';
+const MPESA_NUMBER = '0705242525';
+const SUB_PRICE_KES = 50;
+const ADMIN_USERNAME = 'admin';
+const ADMIN_PASSWORD = 'admin123';
+
+const TRACKS = [
+  {
+    id: 1,
+    title: 'Sunny Days',
+    artist: 'Kevin MacLeod',
+    cover: 'https://picsum.photos/seed/hosiy1/400/400',
+    src: 'https://ia802908.us.archive.org/35/items/FREE_background_music_bensound-sunny/bensound-sunny.mp3',
+    section: 'Trending in Kenya'
+  },
+  {
+    id: 2,
+    title: 'Creative Minds',
+    artist: 'Bensound',
+    cover: 'https://picsum.photos/seed/hosiy2/400/400',
+    src: 'https://www.bensound.com/bensound-music/bensound-creativeminds.mp3',
+    section: 'Trending in Kenya'
+  },
+  {
+    id: 3,
+    title: 'A New Beginning',
+    artist: 'Bensound',
+    cover: 'https://picsum.photos/seed/hosiy3/400/400',
+    src: 'https://www.bensound.com/bensound-music/bensound-anewbeginning.mp3',
+    section: 'Top Hits'
+  },
+  {
+    id: 4,
+    title: 'Jazzy Frenchy',
+    artist: 'Bensound',
+    cover: 'https://picsum.photos/seed/hosiy4/400/400',
+    src: 'https://www.bensound.com/bensound-music/bensound-jazzyfrenchy.mp3',
+    section: 'Top Hits'
+  },
+  {
+    id: 5,
+    title: 'Ukulele',
+    artist: 'Bensound',
+    cover: 'https://picsum.photos/seed/hosiy5/400/400',
+    src: 'https://www.bensound.com/bensound-music/bensound-ukulele.mp3',
+    section: 'Chill Vibes'
+  },
+  {
+    id: 6,
+    title: 'Summer',
+    artist: 'Bensound',
+    cover: 'https://picsum.photos/seed/hosiy6/400/400',
+    src: 'https://www.bensound.com/bensound-music/bensound-summer.mp3',
+    section: 'Chill Vibes'
+  }
+];
+
+/* ---------------------------- STATE ---------------------------- */
+let state = {
+  view: 'auth',          // auth | paywall | player | admin
+  authMode: 'login',     // login | signup
+  currentUser: null,
+  audio: new Audio(),
+  currentTrackIndex: 0,
+  isPlaying: false,
+  volume: 0.8,
+  isMuted: false,
+  prevVolume: 0.8
+};
+
+/* ---------------------------- STORAGE HELPERS ---------------------------- */
+function getUsers() {
+  return JSON.parse(localStorage.getItem(LS_USERS) || '[]');
+}
+function saveUsers(users) {
+  localStorage.setItem(LS_USERS, JSON.stringify(users));
+}
+function getPending() {
+  return JSON.parse(localStorage.getItem(LS_PENDING) || '[]');
+}
+function savePending(list) {
+  localStorage.setItem(LS_PENDING, JSON.stringify(list));
+}
+function getSession() {
+  return JSON.parse(localStorage.getItem(LS_SESSION) || 'null');
+}
+function setSession(username) {
+  localStorage.setItem(LS_SESSION, JSON.stringify({ username }));
+}
+function clearSession() {
+  localStorage.removeItem(LS_SESSION);
+}
+function findUser(username) {
+  return getUsers().find(u => u.username.toLowerCase() === username.toLowerCase());
+}
+function updateUser(username, patch) {
+  const users = getUsers();
+  const idx = users.findIndex(u => u.username.toLowerCase() === username.toLowerCase());
+  if (idx > -1) {
+    users[idx] = { ...users[idx], ...patch };
+    saveUsers(users);
+  }
+  return users[idx];
+}
+
+/* ---------------------------- TOASTS ---------------------------- */
+function toast(message, type = 'success') {
+  const colors = {
+    success: 'bg-[#1DB954] text-black',
+    error: 'bg-red-600 text-white',
+    info: 'bg-[#282828] text-white border border-white/10'
+  };
+  const el = document.createElement('div');
+  el.className = `toast fade-in px-4 py-3 rounded-lg shadow-2xl font-semibold text-sm ${colors[type]}`;
+  el.textContent = message;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity .3s ease';
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 300);
+  }, 3200);
+}
+
+/* ---------------------------- INIT DEFAULT ADMIN ---------------------------- */
+function ensureAdminSeed() {
+  const users = getUsers();
+  if (!users.find(u => u.username.toLowerCase() === ADMIN_USERNAME)) {
+    users.push({
+      username: ADMIN_USERNAME,
+      email: 'admin@hosiy.app',
+      password: ADMIN_PASSWORD,
+      isAdmin: true,
+      isSubscribed: true,
+      subscriptionExpiry: null
+    });
+    saveUsers(users);
+  }
+}
+
+/* ---------------------------- AUTH LOGIC ---------------------------- */
+function handleSignup(email, username, password) {
+  if (!email || !username || !password) {
+    toast('Please fill in all fields.', 'error');
+    return;
+  }
+  if (username.toLowerCase() === ADMIN_USERNAME) {
+    toast('This username is reserved.', 'error');
+    return;
+  }
+  const users = getUsers();
+  if (users.find(u => u.username.toLowerCase() === username.toLowerCase())) {
+    toast('Username already taken.', 'error');
+    return;
+  }
+  if (users.find(u => u.email.toLowerCase() === email.toLowerCase())) {
+    toast('Email already registered.', 'error');
+    return;
+  }
+  users.push({
+    username, email, password,
+    isAdmin: false,
+    isSubscribed: false,
+    subscriptionExpiry: null
+  });
+  saveUsers(users);
+  toast('Account created! Please log in.', 'success');
+  state.authMode = 'login';
+  render();
+}
+
+function handleLogin(username, password) {
+  const user = findUser(username);
+  if (!user || user.password !== password) {
+    toast('Invalid username or password.', 'error');
+    return;
+  }
+  // expire subscription if past date
+  if (user.isSubscribed && user.subscriptionExpiry && new Date(user.subscriptionExpiry) < new Date()) {
+    updateUser(user.username, { isSubscribed: false, subscriptionExpiry: null });
+    user.isSubscribed = false;
+  }
+  setSession(user.username);
+  state.currentUser = findUser(user.username);
+
+  if (user.isAdmin) {
+    state.view = 'admin';
+  } else if (user.isSubscribed) {
+    state.view = 'player';
+  } else {
+    state.view = 'paywall';
+  }
+  render();
+}
+
+function handleLogout() {
+  clearSession();
+  state.currentUser = null;
+  state.audio.pause();
+  state.isPlaying = false;
+  state.view = 'auth';
+  state.authMode = 'login';
+  render();
+}
+
+function restoreSession() {
+  const session = getSession();
+  if (session) {
+    const user = findUser(session.username);
+    if (user) {
+      state.currentUser = user;
+      if (user.isAdmin) state.view = 'admin';
+      else if (user.isSubscribed) {
+        if (user.subscriptionExpiry && new Date(user.subscriptionExpiry) < new Date()) {
+          updateUser(user.username, { isSubscribed: false, subscriptionExpiry: null });
+          state.currentUser = findUser(user.username);
+          state.view = 'paywall';
+        } else {
+          state.view = 'player';
+        }
+      } else {
+        state.view = 'paywall';
+      }
+    }
+  }
+}
+
+/* ---------------------------- PAYWALL LOGIC ---------------------------- */
+function submitMpesaCode(code) {
+  const clean = code.trim();
+  const isValid = /^[A-Za-z0-9]{10}$/.test(clean);
+  if (!isValid) {
+    toast('Code must be exactly 10 alphanumeric characters.', 'error');
+    return;
+  }
+
+  const user = state.currentUser;
+
+  if (clean.toUpperCase() === 'PREMIUM50') {
+    const expiry = new Date();
+    expiry.setDate(expiry.getDate() + 30);
+    updateUser(user.username, { isSubscribed: true, subscriptionExpiry: expiry.toISOString() });
+    state.currentUser = findUser(user.username);
+    toast('Payment verified instantly! Welcome to Hosiy Premium 🎉', 'success');
+    state.view = 'player';
+    render();
+    return;
+  }
+
+  const pending = getPending();
+  pending.push({
+    id: Date.now(),
+    username: user.username,
+    email: user.email,
+    code: clean,
+    date: new Date().toISOString(),
+    status: 'pending'
+  });
+  savePending(pending);
+  toast('Code submitted successfully! Wait for admin approval.', 'info');
+  render();
+}
+
+/* ---------------------------- ADMIN LOGIC ---------------------------- */
+function approvePayment(paymentId) {
+  const pending = getPending();
+  const payment = pending.find(p => p.id === paymentId);
+  if (!payment) return;
+  const expiry = new Date();
+  expiry.setDate(expiry.getDate() + 30);
+  updateUser(payment.username, { isSubscribed: true, subscriptionExpiry: expiry.toISOString() });
+  const updated = pending.filter(p => p.id !== paymentId);
+  savePending(updated);
+  toast(`Approved payment for ${payment.username}.`, 'success');
+  render();
+}
+
+function rejectPayment(paymentId) {
+  const pending = getPending();
+  const payment = pending.find(p => p.id === paymentId);
+  const updated = pending.filter(p => p.id !== paymentId);
+  savePending(updated);
+  toast(`Rejected payment${payment ? ' for ' + payment.username : ''}.`, 'info');
+  render();
+}
+
+/* ---------------------------- AUDIO PLAYER LOGIC ---------------------------- */
+function loadTrack(index, autoplay = true) {
+  state.currentTrackIndex = (index + TRACKS.length) % TRACKS.length;
+  const track = TRACKS[state.currentTrackIndex];
+  state.audio.src = track.src;
+  state.audio.volume = state.isMuted ? 0 : state.volume;
+  if (autoplay) {
+    state.audio.play().then(() => { state.isPlaying = true; renderPlayerBar(); })
+      .catch(() => { state.isPlaying = false; renderPlayerBar(); });
+  } else {
+    state.isPlaying = false;
+  }
+  renderPlayerBar();
+  renderNowPlayingHighlight();
+}
+
+function togglePlay() {
+  if (!state.audio.src) { loadTrack(0); return; }
+  if (state.isPlaying) {
+    state.audio.pause();
+    state.isPlaying = false;
+  } else {
+    state.audio.play().catch(() => {});
+    state.isPlaying = true;
+  }
+  renderPlayerBar();
+}
+
+function nextTrack() { loadTrack(state.currentTrackIndex + 1); }
+function prevTrack() { loadTrack(state.currentTrackIndex - 1); }
+
+function formatTime(sec) {
+  if (isNaN(sec) || sec === Infinity) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+state.audio.addEventListener('timeupdate', () => {
+  const bar = document.getElementById('seekBar');
+  const cur = document.getElementById('curTime');
+  const dur = document.getElementById('durTime');
+  if (bar && state.audio.duration) {
+    bar.value = (state.audio.currentTime / state.audio.duration) * 100 || 0;
+  }
+  if (cur) cur.textContent = formatTime(state.audio.currentTime);
+  if (dur) dur.textContent = formatTime(state.audio.duration);
+});
+state.audio.addEventListener('ended', () => nextTrack());
+
+/* ---------------------------- RENDER: ROOT ---------------------------- */
+function render() {
+  const app = document.getElementById('app');
+  if (state.view === 'auth') app.innerHTML = renderAuthView();
+  else if (state.view === 'paywall') app.innerHTML = renderPaywallView();
+  else if (state.view === 'player') app.innerHTML = renderPlayerView();
+  else if (state.view === 'admin') app.innerHTML = renderAdminView();
+  attachEvents();
+}
+
+/* ---------------------------- VIEW: AUTH ---------------------------- */
+function renderAuthView() {
+  const isLogin = state.authMode === 'login';
+  return `
+  <div class="min-h-screen flex items-center justify-center px-4 relative overflow-hidden">
+    <div class="absolute inset-0 bg-gradient-to-br from-[#1DB954]/20 via-black to-black"></div>
+    <div class="absolute -top-40 -left-40 w-96 h-96 bg-[#1DB954]/20 rounded-full blur-[120px]"></div>
+    <div class="absolute -bottom-40 -right-40 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px]"></div>
+
+    <div class="glass relative z-10 w-full max-w-md rounded-2xl p-8 shadow-2xl fade-in" style="background: rgba(25,25,25,0.85);">
+      <div class="flex flex-col items-center mb-6">
+        <div class="w-14 h-14 rounded-full bg-[#1DB954] flex items-center justify-center mb-3 shadow-lg shadow-[#1DB954]/30">
+          <svg viewBox="0 0 24 24" fill="black" width="28" height="28"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.6 14.4a.6.6 0 0 1-.83.2c-2.3-1.4-5.2-1.7-8.6-.9a.6.6 0 1 1-.27-1.17c3.7-.85 6.9-.5 9.5 1.05a.6.6 0 0 1 .2.82zm1.2-2.7a.75.75 0 0 1-1.03.25c-2.6-1.6-6.6-2.1-9.7-1.15a.75.75 0 1 1-.44-1.44c3.5-1.06 7.9-.5 10.9 1.3a.75.75 0 0 1 .27 1.04zm.1-2.8C15.2 9.1 9.9 8.9 6.9 9.8a.9.9 0 1 1-.5-1.73c3.5-1.05 9.3-.8 12.9 1.36a.9.9 0 1 1-.9 1.55z"/></svg>
+        </div>
+        <h1 class="text-2xl font-extrabold tracking-tight">Hosiy</h1>
+        <p class="text-sm text-[#b3b3b3] mt-1">${isLogin ? 'Log in to keep listening' : 'Create your free account'}</p>
+      </div>
+
+      <form id="authForm" class="space-y-4">
+        ${!isLogin ? `
+        <div>
+          <label class="text-xs font-semibold text-[#b3b3b3] uppercase">Email</label>
+          <input type="email" id="emailInput" required class="mt-1 w-full bg-[#121212] border border-white/10 rounded-lg px-4 py-3 text-sm outline-none focus:border-[#1DB954] transition" placeholder="you@example.com">
+        </div>` : ''}
+        <div>
+          <label class="text-xs font-semibold text-[#b3b3b3] uppercase">Username</label>
+          <input type="text" id="usernameInput" required class="mt-1 w-full bg-[#121212] border border-white/10 rounded-lg px-4 py-3 text-sm outline-none focus:border-[#1DB954] transition" placeholder="username">
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-[#b3b3b3] uppercase">Password</label>
+          <input type="password" id="passwordInput" required class="mt-1 w-full bg-[#121212] border border-white/10 rounded-lg px-4 py-3 text-sm outline-none focus:border-[#1DB954] transition" placeholder="••••••••">
+        </div>
+
+        <button type="submit" class="scale-btn w-full bg-[#1DB954] hover:bg-[#1ed760] text-black font-bold py-3 rounded-full transition mt-2">
+          ${isLogin ? 'Log In' : 'Sign Up'}
+        </button>
+      </form>
+
+      <p class="text-center text-sm text-[#b3b3b3] mt-6">
+        ${isLogin ? "Don't have an account?" : 'Already have an account?'}
+        <button id="toggleAuthMode" class="text-white font-semibold hover:text-[#1DB954] transition ml-1">${isLogin ? 'Sign up' : 'Log in'}</button>
+      </p>
+
+      <p class="text-center text-xs text-[#6a6a6a] mt-4">Admin? Use username <span class="text-white">admin</span> / password <span class="text-white">admin123</span></p>
+    </div>
+  </div>`;
+}
+
+/* ---------------------------- VIEW: PAYWALL ---------------------------- */
+function renderPaywallView() {
+  const user = state.currentUser;
+  return `
+  <div class="min-h-screen flex items-center justify-center px-4 relative overflow-hidden">
+    <div class="absolute inset-0 bg-gradient-to-br from-[#1DB954]/15 via-black to-black"></div>
+    <div class="glass relative z-10 w-full max-w-lg rounded-2xl p-8 shadow-2xl fade-in text-center" style="background: rgba(25,25,25,0.9);">
+      <div class="w-16 h-16 mx-auto rounded-full bg-[#1DB954] flex items-center justify-center mb-4 shadow-lg shadow-[#1DB954]/30">
+        <svg viewBox="0 0 24 24" fill="black" width="30" height="30"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.6 14.4a.6.6 0 0 1-.83.2c-2.3-1.4-5.2-1.7-8.6-.9a.6.6 0 1 1-.27-1.17c3.7-.85 6.9-.5 9.5 1.05a.6.6 0 0 1 .2.82zm1.2-2.7a.75.75 0 0 1-1.03.25c-2.6-1.6-6.6-2.1-9.7-1.15a.75.75 0 1 1-.44-1.44c3.5-1.06 7.9-.5 10.9 1.3a.75.75 0 0 1 .27 1.04zm.1-2.8C15.2 9.1 9.9 8.9 6.9 9.8a.9.9 0 1 1-.5-1.73c3.5-1.05 9.3-.8 12.9 1.36a.9.9 0 1 1-.9 1.55z"/></svg>
+      </div>
+      <h2 class="text-xl font-bold mb-2">Welcome to Hosiy Music!</h2>
+      <p class="text-[#dcdcdc] text-sm leading-relaxed mb-6">
+        To unlock <span class="text-[#1DB954] font-semibold">Hosiy Premium</span> for 30 days, please send
+        <span class="text-white font-bold">50 KES</span> via M-Pesa to
+        <span class="text-white font-bold">${MPESA_NUMBER}</span>.
+      </p>
+
+      <div class="bg-[#121212] border border-white/10 rounded-xl p-5 text-left space-y-3 mb-5">
+        <p class="text-xs uppercase tracking-wide text-[#b3b3b3] font-semibold">Payment Steps</p>
+        <ol class="text-sm text-[#dcdcdc] list-decimal list-inside space-y-1">
+          <li>Go to M-Pesa on your phone</li>
+          <li>Send 50 KES to ${MPESA_NUMBER}</li>
+          <li>Copy the M-Pesa confirmation code</li>
+          <li>Paste it below and submit</li>
+        </ol>
+      </div>
+
+      <form id="mpesaForm" class="space-y-3">
+        <input type="text" id="mpesaCodeInput" maxlength="10" placeholder="Enter 10-Character M-Pesa Code"
+          class="w-full text-center tracking-widest uppercase bg-[#121212] border border-white/10 rounded-lg px-4 py-3 text-sm outline-none focus:border-[#1DB954] transition">
+        <button type="submit" class="scale-btn w-full bg-[#1DB954] hover:bg-[#1ed760] text-black font-bold py-3 rounded-full transition">
+          Submit Transaction Code
+        </button>
+      </form>
+
+      <p class="text-xs text-[#6a6a6a] mt-4">Logged in as <span class="text-white">${user.username}</span></p>
+      <button id="logoutFromPaywall" class="text-xs text-[#b3b3b3] hover:text-white mt-2 underline">Sign out</button>
+    </div>
+  </div>`;
+}
+
+/* ---------------------------- VIEW: PLAYER ---------------------------- */
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function daysRemaining(user) {
+  if (!user.subscriptionExpiry) return 0;
+  const diff = new Date(user.subscriptionExpiry) - new Date();
+  return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+}
+
+function trackCard(track) {
+  return `
+  <button data-track-id="${track.id}" class="track-card card-hover text-left bg-[#181818] rounded-xl p-4 group relative">
+    <div class="relative">
+      <img src="${track.cover}" alt="${track.title}" class="w-full aspect-square object-cover rounded-lg shadow-lg mb-3">
+      <div class="absolute bottom-4 right-1 w-10 h-10 rounded-full bg-[#1DB954] flex items-center justify-center opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition shadow-xl">
+        <svg viewBox="0 0 24 24" fill="black" width="16" height="16"><path d="M8 5v14l11-7z"/></svg>
+      </div>
+    </div>
+    <p class="font-semibold text-sm truncate">${track.title}</p>
+    <p class="text-xs text-[#b3b3b3] truncate mt-1">${track.artist}</p>
+  </button>`;
+}
+
+function renderPlayerView() {
+  const user = state.currentUser;
+  const sections = [...new Set(TRACKS.map(t => t.section))];
+  const remaining = daysRemaining(user);
+
+  return `
+  <div class="min-h-screen bg-black flex flex-col md:flex-row pb-24">
+
+    <!-- SIDEBAR -->
+    <aside class="w-full md:w-64 bg-black md:bg-[#000000] p-5 flex md:flex-col justify-between md:justify-start gap-4 border-b md:border-b-0 md:border-r border-white/5 flex-shrink-0">
+      <div class="flex md:flex-col items-center md:items-start gap-4 md:gap-6 w-full">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-full bg-[#1DB954] flex items-center justify-center">
+            <svg viewBox="0 0 24 24" fill="black" width="18" height="18"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.6 14.4a.6.6 0 0 1-.83.2c-2.3-1.4-5.2-1.7-8.6-.9a.6.6 0 1 1-.27-1.17c3.7-.85 6.9-.5 9.5 1.05a.6.6 0 0 1 .2.82zm1.2-2.7a.75.75 0 0 1-1.03.25c-2.6-1.6-6.6-2.1-9.7-1.15a.75.75 0 1 1-.44-1.44c3.5-1.06 7.9-.5 10.9 1.3a.75.75 0 0 1 .27 1.04zm.1-2.8C15.2 9.1 9.9 8.9 6.9 9.8a.9.9 0 1 1-.5-1.73c3.5-1.05 9.3-.8 12.9 1.36a.9.9 0 1 1-.9 1.55z"/></svg>
+          </div>
+          <span class="font-extrabold text-lg tracking-tight hidden sm:inline">Hosiy</span>
+        </div>
+
+        <nav class="hidden md:flex flex-col gap-4 mt-4 w-full">
+          <a href="#" class="nav-link active flex items-center gap-3 text-sm">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3z"/></svg> Home
+          </a>
+          <a href="#" class="nav-link flex items-center gap-3 text-sm">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 2a8 8 0 105.29 14.29l5.2 5.2 1.42-1.41-5.2-5.2A8 8 0 0010 2zm0 2a6 6 0 110 12 6 6 0 010-12z"/></svg> Search
+          </a>
+          <a href="#" class="nav-link flex items-center gap-3 text-sm">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h2v18H3V3zm4 4h2v14H7V7zm4-3h2v17h-2V4zm4 6h2v11h-2V10zm4-8h2v19h-2V2z"/></svg> Library
+          </a>
+        </nav>
+      </div>
+
+      <div class="flex md:flex-col items-center md:items-start gap-3 mt-0 md:mt-auto w-full">
+        <div class="flex items-center gap-2 bg-[#181818] rounded-full px-3 py-2 w-full md:w-auto">
+          <div class="w-7 h-7 rounded-full bg-[#1DB954] flex items-center justify-center text-black text-xs font-bold flex-shrink-0">
+            ${user.username.charAt(0).toUpperCase()}
+          </div>
+          <span class="text-xs font-semibold truncate">${user.username}</span>
+        </div>
+        <p class="text-[11px] text-[#1DB954] font-semibold hidden md:block">★ Premium · ${remaining} day${remaining === 1 ? '' : 's'} left</p>
+        <button id="logoutBtn" class="text-xs text-[#b3b3b3] hover:text-white underline">Sign out</button>
+      </div>
+    </aside>
+
+    <!-- MAIN FEED -->
+    <main class="flex-1 overflow-y-auto p-5 md:p-8 bg-gradient-to-b from-[#1e1e1e] to-black">
+      <div class="flex items-center justify-between mb-6">
+        <h1 class="text-2xl md:text-3xl font-extrabold">${greeting()}, ${user.username}</h1>
+      </div>
+
+      ${sections.map(sec => `
+        <section class="mb-10">
+          <h2 class="text-lg md:text-xl font-bold mb-4">${sec}</h2>
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            ${TRACKS.filter(t => t.section === sec).map(trackCard).join('')}
+          </div>
+        </section>
+      `).join('')}
+    </main>
+  </div>
+
+  <!-- STICKY PLAYER BAR -->
+  <div id="playerBar" class="fixed bottom-0 left-0 right-0 bg-[#181818] border-t border-white/10 px-4 py-3 z-40"></div>
+  `;
+}
+
+function renderNowPlayingHighlight() {
+  document.querySelectorAll('.track-card').forEach(el => {
+    const id = Number(el.dataset.trackId);
+    el.classList.toggle('ring-2', id === TRACKS[state.currentTrackIndex].id);
+    el.classList.toggle('ring-[#1DB954]', id === TRACKS[state.currentTrackIndex].id);
+  });
+}
+
+function renderPlayerBar() {
+  const bar = document.getElementById('playerBar');
+  if (!bar) return;
+  const hasTrack = state.audio.src && state.audio.src !== '';
+  const track = hasTrack ? TRACKS[state.currentTrackIndex] : null;
+
+  bar.innerHTML = `
+    <div class="flex items-center justify-between gap-4 max-w-screen-2xl mx-auto">
+      <!-- track info -->
+      <div class="flex items-center gap-3 w-1/4 min-w-[140px]">
+        ${track ? `
+          <img src="${track.cover}" class="w-12 h-12 rounded-md object-cover ${state.isPlaying ? 'spin-slow' : ''}" style="border-radius:6px;">
+          <div class="min-w-0 hidden sm:block">
+            <p class="text-sm font-semibold truncate">${track.title}</p>
+            <p class="text-xs text-[#b3b3b3] truncate">${track.artist}</p>
+          </div>
+        ` : `<div class="text-xs text-[#6a6a6a]">Select a song to play</div>`}
+      </div>
+
+      <!-- controls -->
+      <div class="flex flex-col items-center flex-1 max-w-xl">
+        <div class="flex items-center gap-5">
+          <button id="prevBtn" class="scale-btn text-[#b3b3b3] hover:text-white transition">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zM20 6L9 12l11 6z"/></svg>
+          </button>
+          <button id="playPauseBtn" class="scale-btn w-9 h-9 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 transition">
+            ${state.isPlaying
+              ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>`
+              : `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px;"><path d="M8 5v14l11-7z"/></svg>`}
+          </button>
+          <button id="nextBtn" class="scale-btn text-[#b3b3b3] hover:text-white transition">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM4 6l11 6-11 6z"/></svg>
+          </button>
+        </div>
+        <div class="flex items-center gap-2 w-full mt-2">
+          <span id="curTime" class="text-[10px] text-[#b3b3b3] w-9 text-right">0:00</span>
+          <input id="seekBar" type="range" min="0" max="100" value="0" class="flex-1">
+          <span id="durTime" class="text-[10px] text-[#b3b3b3] w-9">0:00</span>
+        </div>
+      </div>
+
+      <!-- volume -->
+      <div class="hidden md:flex items-center gap-2 w-1/4 justify-end min-w-[140px]">
+        <button id="muteBtn" class="text-[#b3b3b3] hover:text-white transition">
+          ${state.isMuted || state.volume === 0
+            ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M16.5 12A4.5 4.5 0 0014 8v1.79l2.48 2.48c.01-.09.02-.18.02-.27zM19 12c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L18.73 21 20 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`
+            : `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 8v8a4.47 4.47 0 002.5-4zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`}
+        </button>
+        <input id="volumeBar" type="range" min="0" max="100" value="${state.volume * 100}" class="w-24">
+      </div>
+    </div>
+  `;
+
+  document.getElementById('prevBtn')?.addEventListener('click', prevTrack);
+  document.getElementById('nextBtn')?.addEventListener('click', nextTrack);
+  document.getElementById('playPauseBtn')?.addEventListener('click', togglePlay);
+  document.getElementById('muteBtn')?.addEventListener('click', () => {
+    state.isMuted = !state.isMuted;
+    state.audio.volume = state.isMuted ? 0 : state.volume;
+    renderPlayerBar();
+  });
+  document.getElementById('seekBar')?.addEventListener('input', (e) => {
+    if (state.audio.duration) {
+      state.audio.currentTime = (e.target.value / 100) * state.audio.duration;
+    }
+  });
+  document.getElementById('volumeBar')?.addEventListener('input', (e) => {
+    state.volume = e.target.value / 100;
+    state.isMuted = false;
+    state.audio.volume = state.volume;
+    renderPlayerBar();
+  });
+}
+
+/* ---------------------------- VIEW: ADMIN ---------------------------- */
+function renderAdminView() {
+  const users = getUsers().filter(u => !u.isAdmin);
+  const pending = getPending();
+  const totalUsers = users.length;
+  const totalPremium = users.filter(u => u.isSubscribed).length;
+  const revenue = totalPremium * SUB_PRICE_KES;
+
+  return `
+  <div class="min-h-screen bg-black p-5 md:p-10">
+    <div class="flex items-center justify-between mb-8 max-w-6xl mx-auto">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-full bg-[#1DB954] flex items-center justify-center">
+          <svg viewBox="0 0 24 24" fill="black" width="18" height="18"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"/></svg>
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold">Hosiy Admin</h1>
+          <p class="text-xs text-[#b3b3b3]">Payment & user management</p>
+        </div>
+      </div>
+      <button id="logoutBtn" class="text-sm bg-[#181818] hover:bg-[#282828] border border-white/10 px-4 py-2 rounded-full transition">Sign out</button>
+    </div>
+
+    <div class="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
+      <div class="glass rounded-xl p-5" style="background:#181818;">
+        <p class="text-xs text-[#b3b3b3] uppercase font-semibold">Total Users</p>
+        <p class="text-3xl font-extrabold mt-2">${totalUsers}</p>
+      </div>
+      <div class="glass rounded-xl p-5" style="background:#181818;">
+        <p class="text-xs text-[#b3b3b3] uppercase font-semibold">Premium Users</p>
+        <p class="text-3xl font-extrabold mt-2 text-[#1DB954]">${totalPremium}</p>
+      </div>
+      <div class="glass rounded-xl p-5" style="background:#181818;">
+        <p class="text-xs text-[#b3b3b3] uppercase font-semibold">Revenue Collected</p>
+        <p class="text-3xl font-extrabold mt-2">KES ${revenue}</p>
+      </div>
+    </div>
+
+    <div class="max-w-6xl mx-auto">
+      <h2 class="text-lg font-bold mb-4">Pending M-Pesa Payments (${pending.length})</h2>
+      <div class="overflow-x-auto rounded-xl border border-white/10">
+        <table class="w-full text-sm">
+          <thead class="bg-[#181818] text-[#b3b3b3] text-xs uppercase">
+            <tr>
+              <th class="text-left px-4 py-3">User</th>
+              <th class="text-left px-4 py-3">Email</th>
+              <th class="text-left px-4 py-3">M-Pesa Code</th>
+              <th class="text-left px-4 py-3">Date</th>
+              <th class="text-left px-4 py-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pending.length === 0 ? `
+              <tr><td colspan="5" class="text-center text-[#6a6a6a] px-4 py-8">No pending payments 🎉</td></tr>
+            ` : pending.map(p => `
+              <tr class="border-t border-white/5 bg-[#121212] hover:bg-[#1a1a1a] transition">
+                <td class="px-4 py-3 font-semibold">${p.username}</td>
+                <td class="px-4 py-3 text-[#b3b3b3]">${p.email}</td>
+                <td class="px-4 py-3 tracking-widest font-mono">${p.code}</td>
+                <td class="px-4 py-3 text-[#b3b3b3]">${new Date(p.date).toLocaleDateString()}</td>
+                <td class="px-4 py-3">
+                  <div class="flex gap-2">
+                    <button data-approve="${p.id}" class="scale-btn bg-[#1DB954] hover:bg-[#1ed760] text-black text-xs font-bold px-3 py-1.5 rounded-full transition">Approve Payment</button>
+                    <button data-reject="${p.id}" class="scale-btn bg-transparent border border-red-500 text-red-400 hover:bg-red-500 hover:text-white text-xs font-bold px-3 py-1.5 rounded-full transition">Reject</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="text-lg font-bold mt-10 mb-4">All Users</h2>
+      <div class="overflow-x-auto rounded-xl border border-white/10 mb-10">
+        <table class="w-full text-sm">
+          <thead class="bg-[#181818] text-[#b3b3b3] text-xs uppercase">
+            <tr>
+              <th class="text-left px-4 py-3">Username</th>
+              <th class="text-left px-4 py-3">Email</th>
+              <th class="text-left px-4 py-3">Status</th>
+              <th class="text-left px-4 py-3">Expiry</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${users.map(u => `
+              <tr class="border-t border-white/5 bg-[#121212]">
+                <td class="px-4 py-3 font-semibold">${u.username}</td>
+                <td class="px-4 py-3 text-[#b3b3b3]">${u.email}</td>
+                <td class="px-4 py-3">
+                  ${u.isSubscribed
+                    ? `<span class="bg-[#1DB954]/20 text-[#1DB954] px-2 py-1 rounded-full text-xs font-semibold">Premium</span>`
+                    : `<span class="bg-white/10 text-[#b3b3b3] px-2 py-1 rounded-full text-xs font-semibold">Free</span>`}
+                </td>
+                <td class="px-4 py-3 text-[#b3b3b3]">${u.subscriptionExpiry ? new Date(u.subscriptionExpiry).toLocaleDateString() : '—'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------------------------- EVENT WIRING ---------------------------- */
+function attachEvents() {
+  // AUTH VIEW
+  const authForm = document.getElementById('authForm');
+  if (authForm) {
+    authForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const username = document.getElementById('usernameInput').value.trim();
+      const password = document.getElementById('passwordInput').value;
+      if (state.authMode === 'login') {
+        handleLogin(username, password);
+      } else {
+        const email = document.getElementById('emailInput').value.trim();
+        handleSignup(email, username, password);
+      }
+    });
+  }
+  const toggleAuth = document.getElementById('toggleAuthMode');
+  if (toggleAuth) {
+    toggleAuth.addEventListener('click', () => {
+      state.authMode = state.authMode === 'login' ? 'signup' : 'login';
+      render();
+    });
+  }
+
+  // PAYWALL VIEW
+  const mpesaForm = document.getElementById('mpesaForm');
+  if (mpesaForm) {
+    mpesaForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const code = document.getElementById('mpesaCodeInput').value;
+      submitMpesaCode(code);
+    });
+  }
+  const logoutFromPaywall = document.getElementById('logoutFromPaywall');
+  if (logoutFromPaywall) logoutFromPaywall.addEventListener('click', handleLogout);
+
+  // PLAYER VIEW
+  const logoutBtn = document.getElementById('logoutBtn');
+  if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
+
+  document.querySelectorAll('.track-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const id = Number(card.dataset.trackId);
+      const idx = TRACKS.findIndex(t => t.id === id);
+      loadTrack(idx);
+    });
+  });
+
+  if (state.view === 'player') renderPlayerBar();
+
+  // ADMIN VIEW
+  document.querySelectorAll('[data-approve]').forEach(btn => {
+    btn.addEventListener('click', () => approvePayment(Number(btn.dataset.approve)));
+  });
+  document.querySelectorAll('[data-reject]').forEach(btn => {
+    btn.addEventListener('click', () => rejectPayment(Number(btn.dataset.reject)));
+  });
+}
+
+/* ---------------------------- BOOTSTRAP ---------------------------- */
+ensureAdminSeed();
+restoreSession();
+render();
+
+</script>
+</body>
+</html>
